@@ -133,7 +133,7 @@
   </xacro:macro>
 
   <xacro:sensor prefix="camera"/>
-  <xacro:sensor prefix="lidar"/>
+  <xacro:sensor prefix="lidar" parent="camera_link"/>
   <xacro:sensor prefix="imu"/>
 
 </robot>
