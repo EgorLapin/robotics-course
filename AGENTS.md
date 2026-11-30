@@ -108,3 +108,21 @@
   зелёный CI на B → вписать SHA/ран в `prNN/CHECKPOINT` (коммит C, только CHECKPOINT).
 - CI: job `test` — интеграционная сборка корня; job `pr-folders` — матрица pr01…pr06:
   checker на evidence-коммите, побайтовое равенство снимка, изолированная сборка папки.
+
+## Ложно-зелёный checker в CI: разбор (2026-11-30)
+
+- `check_practice.py` выполняет все git-проверки только если `git rev-parse
+  --is-inside-work-tree` вернул 0. Иначе блок diff-проверок молча пропускается,
+  и утилиты печатает «контракт evidence выполнен» с rc=0 (воспроизведено: запуск
+  на копии дерева без `.git` даёт rc=0).
+- В job-контейнере GitHub Actions shell-шаги работают с другим HOME, чем
+  `actions/checkout` (тот пишет `safe.directory` во временный HOME), поэтому git
+  падал с `detected dubious ownership` (rc 128). Из-за этого прогон 43812363160 на
+  HEAD `45ae4d6` показал «PR06: контракт evidence выполнен», хотя локально на том же
+  SHA — rc=1 («неожиданные пути: AGENTS.md»). Локальные проверки на evidence-коммитах
+  (worktree) были настоящими: там git работал.
+- Лечится шагом `git config --global --add safe.directory "$GITHUB_WORKSPACE"`
+  сразу после checkout (введено в ci.yml, job `pr-folders`, прогон 46367949492 —
+  зелёный с фактическим выводом tree SHA). Проверять сдачу следует так: checke
+  запускается там, где git заведомо работает, и в логе должны быть видны tree SHA и
+  сообщения об ошибках, а не только «контракт выполнен».
