@@ -5,9 +5,12 @@
 - Репозиторий лежит ВНУТРИ WSL2: `Ubuntu` (Ubuntu 24.04), путь `/home/egor/ROS`.
   Из Windows доступен как `\\wsl.localhost\Ubuntu\home\egor\ROS`.
 - Linux-команды выполнять через: `wsl.exe -d Ubuntu -- bash -lc '<команда>'`.
-- Есть вторая дистрибуция `Ubuntu-26.04` — запасной вариант для связки Lyrical
-  (проектная часть курса зафиксирована на Ubuntu 26.04 / ROS 2 Lyrical / Gazebo Jetty;
-  базовые ПР01–ПР06 делаются на Jazzy здесь).
+- Дистрибуция `Ubuntu-26.04` (запасной вариант под связку Lyrical: проектная часть
+  курса — Ubuntu 26.04 / ROS 2 Lyrical / Gazebo Jetty) удалена 2026-11-16 по просьбе
+  пользователя: `wsl --unregister Ubuntu-26.04`, внутри ничего не было, кроме
+  свежего образа. К освободившимся ~2.3 ГБ поставить заново при необходимости:
+  `wsl --install -d Ubuntu-26.04` (инструкция установки ROS 2 Lyrical — та же,
+  что в ~/setup_ros_jazzy.sh, с зеркалом apt при необходимости).
 - GUI работает через WSLg (RViz, turtlesim — можно запускать, окна появятся на Windows).
   В неинтерактивной сессии (`wsl.exe -d X -- bash -c`) переменных GUI нет; в login-шелле
   (`bash -lc`) они есть: `DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-0`.
@@ -86,3 +89,40 @@
   лежит в ~/ROS/.course-kit (v1-w10); перед новой неделей сверять `GET /api/course-kit`.
 - CI (.github/workflows/ci.yml): шаг checker закомментирован до первой сдачи — включается
   вместе с evidence/prNN; образ osrf/ros:jazzy-desktop-full, Node-шаг до checkout обязателен.
+
+## Структура репозитория (перестройка 2026-11-16)
+
+- `pr01/ … pr06/` — изолированные снимки сданных ПР: код ровно с коммита реализации
+  (см. `prNN/CHECKPOINT`), свой colcon-workspace, README с планом
+  проверки, симлинк `evidence -> ../evidence` (checker ищет evidence/<prnn>/report.json). Оценивать ПР нужно внутри папки:
+  `cd prNN && ./verify.sh`, а checker курса — на worktree evidence-коммита
+  (команда в README). Папки не должны меняться после сдачи.
+- `src/` — живой интеграционный workspace (состояние после ПР06); здесь же идёт
+  разработка ПР07+. `config/qos-overrides.yaml` — тоже живой (PR05 required_path
+  находит его и в pr05/, и в корне).
+- Все colcon-команды — с `--base-paths src`: в prNN/ лежит COLCON_IGNORE (защита от
+  дублей пакетов при сборке из корня), а явный `--base-paths src` его обходит.
+- Порядок для новых ПР: реализация в `src/` (+`config/`) → коммит A → папка `prNN/`
+  (снимок кода из коммита A, CHECKPOINT, README, verify.sh, COLCON_IGNORE, симлинк
+  evidence) в том же коммите A → коммит B: `evidence/prNN/` + `AI_USAGE.md` →
+  зелёный CI на B → вписать SHA/ран в `prNN/CHECKPOINT` (коммит C, только CHECKPOINT).
+- CI: job `test` — интеграционная сборка корня; job `pr-folders` — матрица pr01…pr06:
+  checker на evidence-коммите, побайтовое равенство снимка, изолированная сборка папки.
+
+## Ложно-зелёный checker в CI: разбор (2026-11-30)
+
+- `check_practice.py` выполняет все git-проверки только если `git rev-parse
+  --is-inside-work-tree` вернул 0. Иначе блок diff-проверок молча пропускается,
+  и утилита печатает «контракт evidence выполнен» с rc=0 (воспроизведено: запуск
+  на копии дерева без `.git` даёт rc=0).
+- В job-контейнере GitHub Actions shell-шаги работают с другим HOME, чем
+  `actions/checkout` (тот пишет `safe.directory` во временный HOME), поэтому git
+  падал с `detected dubious ownership` (rc 128). Из-за этого прогон 43812363160 на
+  HEAD `45ae4d6` показал «PR06: контракт evidence выполнен», хотя локально на том же
+  SHA — rc=1 («неожиданные пути: AGENTS.md»). Локальные проверки на evidence-коммитах
+  (worktree) были настоящими: там git работал.
+- Лечится шагом `git config --global --add safe.directory "$GITHUB_WORKSPACE"`
+  сразу после checkout (введено в ci.yml, job `pr-folders`, прогон 46367949492 —
+  зелёный с фактическим выводом tree SHA). Проверять сдачу следует так: checker
+  запускается там, где git заведомо работает, и в логе должны быть видны tree SHA и
+  сообщения об ошибках, а не только «контракт выполнен».

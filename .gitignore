@@ -24,3 +24,7 @@ __pycache__/
 .DS_Store
 bags/
 evidence/pr05/bag/
+
+# локальная подготовка к защите, не для сдачи
+defense-pr01.md
+pr01-smoke.sh

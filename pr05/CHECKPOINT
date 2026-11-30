@@ -1,0 +1,7 @@
+practice=PR05
+implementation=2641635fda2896403dd5e21ab300df4f302d99e7
+evidence=82d5f1f01c069d4e93a2e7ab9a99f6775ae9862d
+ci_run=43806740885
+ci_run_url=https://github.com/EgorLapin/robotics-course/actions/runs/43806740885
+snapshot_src=src
+snapshot_config=config
