@@ -110,6 +110,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      # В контейнере shell-шаги идут с другим HOME, чем checkout (тот пишет
+      # safe.directory во временный HOME) — git иначе отказывается: dubious ownership.
+      - name: Allow git to operate on the checked-out repository
+        shell: bash
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Snapshot matches the implementation commit
         shell: bash
         run: |
@@ -133,7 +138,7 @@ jobs:
           fi
       - name: Verify folder in isolation
         shell: bash
-        run: (cd ${{ matrix.pr }} && ./verify.sh)
+        run: cd "${{ matrix.pr }}" && ./verify.sh
       - name: Download course kit
         shell: bash
         run: |
