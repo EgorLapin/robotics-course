@@ -1,6 +1,12 @@
 name: ROS checks
 
-on: [push, pull_request]
+# Прогон по push — только основная ветка (сдачи курса). Побочные ветки
+# (pr06-broken с намеренным дефектом, бэкапы переписанной истории) не должны
+# светиться красными прогонами; для PR-проверок pull_request остаётся открытым.
+on:
+  push:
+    branches: [main]
+  pull_request:
 
 env:
   # Значения зафиксированы по GET https://ros.lms.ci.nsu.ru/api/course-kit (ревизия v1-w10, 2026-11-16)
@@ -8,6 +14,7 @@ env:
   COURSE_KIT_SHA256: 3b11d37c4d467d98b8292b670ded6fedced098dc5a33d7ac0a39b549366b18e8
 
 jobs:
+  # Интеграционная сборка живого workspace (src/): пакеты всех сданных ПР вместе.
   test:
     runs-on: ubuntu-latest
     container:
@@ -52,7 +59,7 @@ jobs:
           test -x "$(ros2 pkg prefix patrol)/lib/patrol/patrol"
           colcon test --packages-select patrol
           colcon test-result --verbose
-          python3 -m pytest src/patrol/test
+          (cd src/patrol && python3 -m pytest test)
       - name: Build course_bringup, check QoS relay entries (PR05)
         if: hashFiles('src/course_bringup/package.xml') != ''
         shell: bash
@@ -65,7 +72,9 @@ jobs:
           test -x "$(ros2 pkg prefix patrol)/lib/patrol/sensor_listener"
           test -f "$(ros2 pkg prefix course_bringup)/share/course_bringup/launch/patrol.launch.py"
           python3 -m py_compile src/course_bringup/launch/patrol.launch.py
-          python3 -m pytest src/patrol/test
+          # flake8-тесты пакета сканируют cwd: запуск строго из каталога пакета,
+          # иначе colcon-сгенерированные файлы в build/ других пакетов ловят E501.
+          (cd src/patrol && python3 -m pytest test)
           (cd src/course_bringup && python3 -m pytest test)
       - name: Expand xacro and test model (PR06)
         if: hashFiles('src/course_description/package.xml') != ''
@@ -79,6 +88,63 @@ jobs:
           xacro src/course_description/urdf/vehicle.urdf.xacro > /tmp/vehicle.urdf
           python3 -c "import xml.etree.ElementTree as ET; r=ET.parse('/tmp/vehicle.urdf').getroot(); assert r.get('name')=='course_ackermann'"
           (cd src/course_description && python3 -m pytest test)
+
+  # Каждая ПР проверяется независимо, в своей папке prNN/:
+  # 1) снимок кода побайтово равен дереву коммита реализации (git tree SHA);
+  # 2) папка собирается и проходит тесты изолированно (./verify.sh);
+  # 3) checker курса прогоняется на evidence-коммите этой ПР (worktree), где
+  #    diff от report.commit до HEAD касается только evidence и AI_USAGE.md.
+  pr-folders:
+    runs-on: ubuntu-latest
+    container:
+      image: osrf/ros:jazzy-desktop-full
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: [pr01, pr02, pr03, pr04, pr05, pr06]
+    steps:
+      - name: Prepare Node for checkout (linux-x64)
+        shell: bash
+        run: |
+          test "$(uname -m)" = x86_64
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl xz-utils
+          curl -fsSLo /tmp/node.tar.xz https://nodejs.org/dist/v22.19.0/node-v22.19.0-linux-x64.tar.xz
+          printf '%s  %s\n' c0649af18e6a24f6fe5535a3e86b341dd49a8e71117c8b68bde973ef834f16f2 /tmp/node.tar.xz | sha256sum -c -
+          tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1
+          node --version
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # В контейнере shell-шаги идут с другим HOME, чем checkout (тот пишет
+      # safe.directory во временный HOME) — git иначе отказывается: dubious ownership.
+      - name: Allow git to operate on the checked-out repository
+        shell: bash
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Snapshot matches the implementation commit
+        shell: bash
+        run: |
+          d=${{ matrix.pr }}
+          test -f "$d/CHECKPOINT"
+          impl=$(sed -n 's/^implementation=//p' "$d/CHECKPOINT")
+          test -n "$impl" && git cat-file -e "$impl^{commit}"
+          snap=$(sed -n 's/^snapshot_src=//p' "$d/CHECKPOINT" || true)
+          if [ -n "$snap" ]; then
+            a=$(git rev-parse "$impl:$snap")
+            b=$(git rev-parse "HEAD:$d/$snap")
+            echo "$d snapshot tree $a (impl $impl) == HEAD $b"
+            test "$a" = "$b"
+          fi
+          cfg=$(sed -n 's/^snapshot_config=//p' "$d/CHECKPOINT" || true)
+          if [ -n "$cfg" ]; then
+            a=$(git rev-parse "$impl:$cfg")
+            b=$(git rev-parse "HEAD:$d/$cfg")
+            echo "$d config tree $a == HEAD $b"
+            test "$a" = "$b"
+          fi
+      - name: Verify folder in isolation
+        shell: bash
+        run: cd "${{ matrix.pr }}" && ./verify.sh
       - name: Download course kit
         shell: bash
         run: |
@@ -86,9 +152,13 @@ jobs:
           curl -fsSLo .course-kit/course-kit.tar.gz "$COURSE_KIT_URL"
           printf '%s  %s\n' "$COURSE_KIT_SHA256" .course-kit/course-kit.tar.gz | sha256sum -c -
           tar -xzf .course-kit/course-kit.tar.gz -C .course-kit
-      # Checker текущей сдаваемой ПР: он проверяет diff от report.commit до HEAD,
-      # поэтому предыдущие ПР им на новых коммитах не гоняем (evidence уже зачтены).
-      - name: Check PR06 evidence
-        if: hashFiles('evidence/pr06/report.json') != ''
+      - name: Check evidence contract (at this practice's evidence commit)
         shell: bash
-        run: python3 .course-kit/v1/tools/check_practice.py PR06 --submission .
+        run: |
+          d=${{ matrix.pr }}
+          pr=$(tr '[:lower:]' '[:upper:]' <<< "$d")
+          ev=$(sed -n 's/^evidence=//p' "$d/CHECKPOINT")
+          test -n "$ev" && git cat-file -e "$ev^{commit}"
+          git worktree add --detach "$RUNNER_TEMP/$d" "$ev"
+          python3 .course-kit/v1/tools/check_practice.py "$pr" --submission "$RUNNER_TEMP/$d"
+          git worktree remove --force "$RUNNER_TEMP/$d"
