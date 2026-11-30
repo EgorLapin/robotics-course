@@ -1,6 +1,12 @@
 name: ROS checks
 
-on: [push, pull_request]
+# Прогон по push — только основная ветка (сдачи курса). Побочные ветки
+# (pr06-broken с намеренным дефектом, бэкапы переписанной истории) не должны
+# светиться красными прогонами; для PR-проверок pull_request остаётся открытым.
+on:
+  push:
+    branches: [main]
+  pull_request:
 
 env:
   # Значения зафиксированы по GET https://ros.lms.ci.nsu.ru/api/course-kit (ревизия v1-w10, 2026-11-16)
