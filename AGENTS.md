@@ -89,3 +89,22 @@
   лежит в ~/ROS/.course-kit (v1-w10); перед новой неделей сверять `GET /api/course-kit`.
 - CI (.github/workflows/ci.yml): шаг checker закомментирован до первой сдачи — включается
   вместе с evidence/prNN; образ osrf/ros:jazzy-desktop-full, Node-шаг до checkout обязателен.
+
+## Структура репозитория (перестройка 2026-11-16)
+
+- `pr01/ … pr06/` — изолированные снимки сданных ПР: код ровно с коммита реализации
+  (см. `prNN/CHECKPOINT`), свой colcon-workspace, README с планом
+  проверки, симлинк `evidence -> ../evidence/prNN`. Оценивать ПР нужно внутри папки:
+  `cd prNN && ./verify.sh`, а checker курса — на worktree evidence-коммита
+  (команда в README). Папки не должны меняться после сдачи.
+- `src/` — живой интеграционный workspace (состояние после ПР06); здесь же идёт
+  разработка ПР07+. `config/qos-overrides.yaml` — тоже живой (PR05 required_path
+  находит его и в pr05/, и в корне).
+- Все colcon-команды — с `--base-paths src`: в prNN/ лежит COLCON_IGNORE (защита от
+  дублей пакетов при сборке из корня), а явный `--base-paths src` его обходит.
+- Порядок для новых ПР: реализация в `src/` (+`config/`) → коммит A → папка `prNN/`
+  (снимок кода из коммита A, CHECKPOINT, README, verify.sh, COLCON_IGNORE, симлинк
+  evidence) в том же коммите A → коммит B: `evidence/prNN/` + `AI_USAGE.md` →
+  зелёный CI на B → вписать SHA/ран в `prNN/CHECKPOINT` (коммит C, только CHECKPOINT).
+- CI: job `test` — интеграционная сборка корня; job `pr-folders` — матрица pr01…pr06:
+  checker на evidence-коммите, побайтовое равенство снимка, изолированная сборка папки.
