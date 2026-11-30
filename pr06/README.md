@@ -12,7 +12,7 @@
 
 | claim | где доказано |
 |---|---|
-| public_tests_passed | `./verify.sh`: `colcon test` — 46 тестов, 0 errors, 0 failures (4 skip); `pytest src/course_description/test` — 8 passed, 1 skipped (родители = base_link, цепочка knuckle→wheel, размеры 1.05/0.52/0.22 и 0.12/0.07, физически допустимые инерции, `check_urdf` принимает) |
+| public_tests_passed | `./verify.sh` — в изолированной папке (один пакет `course_description`) `colcon test`: 9 тестов, 0 errors, 0 failures (1 skip); на момент сдачи в общем workspace — 46 тестов, 0 errors, 0 failures (4 skip), см. `evidence/pr06/tests.txt`; `pytest src/course_description/test` — 8 passed, 1 skipped (родители = base_link, цепочка knuckle→wheel, размеры 1.05/0.52/0.22 и 0.12/0.07, физически допустимые инерции, `check_urdf` принимает) |
 | defect_reproduced | `defect-broken.txt`: ветка `pr06-broken` (коммит `ef71b8f`), `parent="camera_link"` → `tf2_echo base_link lidar_link` = `[0.560 0.000 0.760]` (offset применён дважды), `test_fixed_sensors_parent_is_base_link` FAILED — при этом `check_urdf` дерево принимает |
 | defect_fixed | `model-check.txt`, `frames.md`: `parent=base_link` → `tf2_echo` = `[0.280 0.000 0.380]`, camera/imu/lidar — дети `base_link`, тесты зелёные |
 
